@@ -1,7 +1,7 @@
 #!/bin/bash
-# Chạy trên máy chủ A1 (user có sudo), trong ~/desktop: chụp bản gốc cho desktop của user agent
-# rồi đưa vào container ở /opt/agent-baseline (root sở hữu, agent chỉ đọc). Chạy lại mỗi khi muốn đổi bản gốc,
-# và sau khi tạo lại container rdesktop (thư mục /opt trong container mất khi tạo lại).
+# Run on the A1 host (as a user with sudo), in ~/desktop: captures a baseline of the agent user's desktop
+# and puts it into the container at /opt/agent-baseline (owned by root, read-only for agent). Re-run whenever you want to change the baseline,
+# and after recreating the rdesktop container (/opt inside the container is lost on recreation).
 set -euo pipefail
 cd ~/desktop
 B=agent-baseline
@@ -19,4 +19,4 @@ sudo cp agent-restore/restore.py $B/restore.py
 docker exec rdesktop rm -rf /opt/agent-baseline
 sudo docker cp $B rdesktop:/opt/agent-baseline
 docker exec rdesktop sh -c 'chown -R root:root /opt/agent-baseline && chmod -R a+rX,go-w /opt/agent-baseline && chmod 755 /opt/agent-baseline/restore.py'
-echo "bản gốc: $(sudo du -sh $B/home | cut -f1), $(sudo find $B/home | wc -l) mục; crontab $(sudo wc -l < $B/crontab) dòng"
+echo "baseline: $(sudo du -sh $B/home | cut -f1), $(sudo find $B/home | wc -l) entries; crontab $(sudo wc -l < $B/crontab) lines"

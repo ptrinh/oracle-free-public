@@ -1,0 +1,49 @@
+# HestiaCP for ARM (ghcr.io/ptrinh/hestiacp) in place of smied/hestia-cp (x86 only), for an Oracle A1 machine.
+# Data is restored from the old Hestia's user backups (volume hestia-docker_Hestia-backup, copied from the old server); see restore-users.sh.
+# Listens on 127.0.0.1 only by default (standby). To go live: HESTIA_BIND=0.0.0.0 docker compose up -d
+services:
+  hestia:
+    image: ghcr.io/ptrinh/hestiacp:latest
+    container_name: hestiacp
+    hostname: hestia.example.com
+    restart: unless-stopped
+    stop_grace_period: 1m
+    environment:
+      - TZ=Asia/Singapore
+    ports:
+      - "${HESTIA_BIND:-127.0.0.1}:8083:8083"
+      - "${HESTIA_BIND:-127.0.0.1}:${HESTIA_HTTP_PORT:-8880}:80"
+      - "${HESTIA_BIND:-127.0.0.1}:${HESTIA_HTTPS_PORT:-8843}:443"
+      - "${HESTIA_BIND:-127.0.0.1}:25:25"
+      - "${HESTIA_BIND:-127.0.0.1}:587:587"
+      - "${HESTIA_BIND:-127.0.0.1}:465:465"
+      - "${HESTIA_BIND:-127.0.0.1}:143:143"
+      - "${HESTIA_BIND:-127.0.0.1}:993:993"
+      - "${HESTIA_BIND:-127.0.0.1}:110:110"
+      - "${HESTIA_BIND:-127.0.0.1}:995:995"
+      - "${HESTIA_BIND:-127.0.0.1}:21:21"
+      - "${HESTIA_BIND:-127.0.0.1}:12000-12019:12000-12019"
+    volumes:
+      - mysql:/var/lib/mysql
+      - postgresql:/var/lib/postgresql
+      - hestia-data:/usr/local/hestia/data
+      - hestia-conf:/usr/local/hestia/conf
+      - home:/home
+      - exim-spool:/var/spool/exim4
+      - old-backup:/backup
+    healthcheck:
+      test: ["CMD-SHELL", "curl -k -sf https://localhost:8083/ >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 5m
+volumes:
+  mysql:
+  postgresql:
+  hestia-data:
+  hestia-conf:
+  home:
+  exim-spool:
+  old-backup:
+    external: true
+    name: hestia-docker_Hestia-backup

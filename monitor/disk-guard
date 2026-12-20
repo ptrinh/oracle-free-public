@@ -1,39 +1,39 @@
 #!/bin/bash
-# disk-guard — báo tình trạng ổ đĩa về Telegram (và/hoặc Uptime Kuma, monitor kiểu Push).
-# Telegram: chỉ nhắn khi ĐỔI trạng thái (OK ⇄ Not OK), và nhắc lại mỗi REMIND_H giờ khi còn Not OK.
-# Ổ còn ổn  → status=up,   msg "OK: / 53% (trống 91G)"
-# Ổ sắp đầy → status=down, msg "Not OK: / 91% (trống 9G)"   ⇒ Kuma báo đỏ + gửi thông báo.
-# Máy/cron chết thì Kuma không nhận được nhịp nào ⇒ cũng báo đỏ.
-# Cấu hình: /etc/disk-guard.conf (quyền 600): PUSH_URL=…  HEALTH_DIR=/var/lib/a1-health  MAX_PCT=90  MOUNTS="/"
-#           TG_TOKEN=…  TG_CHAT=…  TG_NAME=tên-máy  REMIND_H=6
+# disk-guard — reports disk status to Telegram (and/or Uptime Kuma, Push-type monitor).
+# Telegram: only messages when the status CHANGES (OK ⇄ Not OK), and repeats every REMIND_H hours while still Not OK.
+# Disk healthy     → status=up,   msg "OK: / 53% (91G free)"
+# Disk nearly full → status=down, msg "Not OK: / 91% (9G free)"   ⇒ Kuma turns red + sends a notification.
+# If the machine/cron dies, Kuma receives no heartbeat ⇒ it turns red too.
+# Config: /etc/disk-guard.conf (mode 600): PUSH_URL=…  HEALTH_DIR=/var/lib/a1-health  MAX_PCT=90  MOUNTS="/"
+#         TG_TOKEN=…  TG_CHAT=…  TG_NAME=machine-name  REMIND_H=6
 MAX_PCT=90; MIN_FREE_GB=0; MOUNTS="/"; PUSH_URL=""; HEALTH_DIR=""; LOG=/var/log/disk-guard.log
 TG_TOKEN=""; TG_CHAT=""; TG_NAME=$(hostname -s); REMIND_H=6; STATE=/var/lib/disk-guard/state
 [ -r /etc/disk-guard.conf ] && . /etc/disk-guard.conf
 status=up; msg=""
 for m in $MOUNTS; do
   read -r pct free <<<"$(df -BG --output=pcent,avail "$m" 2>/dev/null | tail -1 | tr -d '%G')"
-  [ -n "$pct" ] || { status=down; msg+="$m không đọc được; "; continue; }
+  [ -n "$pct" ] || { status=down; msg+="$m unreadable; "; continue; }
   if [ "$pct" -ge "$MAX_PCT" ] || [ "$free" -lt "$MIN_FREE_GB" ]; then status=down; fi
-  msg+="$m ${pct}% (trống ${free}G); "
+  msg+="$m ${pct}% (${free}G free); "
 done
-# Tuỳ chọn: cờ cho trang /health-check (nginx trả 503 "Not OK" khi có file $HEALTH_DIR/down)
+# Optional: flag for the /health-check page (nginx returns 503 "Not OK" when the file $HEALTH_DIR/down exists)
 if [ -n "$HEALTH_DIR" ]; then mkdir -p "$HEALTH_DIR"; if [ "$status" = up ]; then rm -f "$HEALTH_DIR/down"; else echo "$msg" > "$HEALTH_DIR/down"; fi; fi
 [ "$status" = up ] && text="OK: ${msg%; }" || text="Not OK: ${msg%; }"
 last=$(tail -1 "$LOG" 2>/dev/null | cut -d' ' -f2-)
-[ "$last" = "$text" ] || echo "$(date -Is) $text" >> "$LOG"      # chỉ ghi log khi có thay đổi
+[ "$last" = "$text" ] || echo "$(date -Is) $text" >> "$LOG"      # only log when something changed
 if [ -n "$PUSH_URL" ]; then
   curl -fsS -m 20 --get --data-urlencode "status=$status" --data-urlencode "msg=$text" --data-urlencode "ping=" "$PUSH_URL" >/dev/null \
-    || echo "$(date -Is) gửi Kuma thất bại" >> "$LOG"
+    || echo "$(date -Is) failed to push to Kuma" >> "$LOG"
 fi
 if [ -n "$TG_TOKEN" ] && [ -n "$TG_CHAT" ]; then
   now=$(date +%s); prev=up; sent=0; [ -r "$STATE" ] && read -r prev sent < "$STATE"
   if [ "$status" != "$prev" ] || { [ "$status" = down ] && [ $((now - sent)) -ge $((REMIND_H * 3600)) ]; }; then
     [ "$status" = up ] && icon="✅" || icon="🔴"
-    # token đi qua stdin (-K -) để không lộ trong danh sách tiến trình
+    # the token goes through stdin (-K -) so it does not show up in the process list
     if printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$TG_TOKEN" \
         | curl -fsS -m 20 -K - --data-urlencode "chat_id=$TG_CHAT" --data-urlencode "text=$icon $TG_NAME: $text" >/dev/null 2>&1
-    then sent=$now; prev=$status          # gửi hỏng thì giữ trạng thái cũ để lần sau gửi lại
-    else echo "$(date -Is) gửi Telegram thất bại" >> "$LOG"; fi
+    then sent=$now; prev=$status          # on send failure keep the old state so the next run retries
+    else echo "$(date -Is) failed to send to Telegram" >> "$LOG"; fi
   fi
   mkdir -p "${STATE%/*}"; echo "$prev $sent" > "$STATE"
 fi

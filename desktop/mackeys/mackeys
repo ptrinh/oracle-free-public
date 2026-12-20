@@ -1,0 +1,18 @@
+#!/bin/sh
+# Mac-style keyboard for the desktop session: Cmd (Win/Super) = Ctrl, plus the navigation keys in ~/.xkb/symbols/maclike.
+#   mackeys        load once          mackeys off    back to the default (and stop watch)
+#   mackeys watch  reload whenever xrdp clears the keymap (on every reconnect) — run from autostart
+load() {
+  setxkbmap -option '' -option altwin:ctrl_win -print \
+   | sed -E '/xkb_(types|symbols)/ s/(include "[^"]*)"/\1+maclike(nav)"/' \
+   | xkbcomp -w0 -I"$HOME/.xkb" - "$DISPLAY" 2>/dev/null
+}
+case "$1" in
+  off) pkill -u "$(id -u)" -f 'mackeys watch'; exec setxkbmap -option '' ;;
+  watch) exec 9>"/tmp/mackeys-$(id -u)-${DISPLAY#:}.lock"; flock -n 9 || exit 0
+         while xset q >/dev/null 2>&1; do
+           xkbcomp -w0 "$DISPLAY" - 2>/dev/null | grep -q MACNAV || { load; n=$((n+1)); echo "$(date +%T) reload #$n" >> "$HOME/.cache/mackeys.log"; }
+           sleep 2
+         done ;;
+  *) load ;;
+esac

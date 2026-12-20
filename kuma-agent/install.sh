@@ -1,5 +1,5 @@
 #!/bin/bash
-# Cài kuma-agent trên A1 (chạy bằng sudo, từ thư mục chứa file). Không in secret.
+# Install kuma-agent on A1 (run with sudo, from the folder containing the files). Prints no secrets.
 set -e
 cd "$(dirname "$0")"
 install -m 755 kuma-agent /usr/local/sbin/kuma-agent
@@ -8,13 +8,13 @@ if [ ! -f /etc/kuma-agent.conf ]; then
   umask 077
   . /etc/disk-guard.conf
   cat > /etc/kuma-agent.conf <<C
-# kuma-agent: secret chung với Uptime Kuma (header X-Kuma-Secret) và bot Telegram (lấy từ disk-guard)
+# kuma-agent: secret shared with Uptime Kuma (X-Kuma-Secret header) and the Telegram bot (taken from disk-guard)
 SECRET=$(openssl rand -hex 24)
 TG_TOKEN=$TG_TOKEN
 TG_CHAT=$TG_CHAT
 BIND=172.17.0.1
 PORT=8790
-# host của monitor -> thứ được phép tự sửa. Host không có ở đây: chỉ chẩn đoán từ ngoài, không sửa gì.
+# monitor host -> what may be auto-fixed. Hosts not listed here: diagnosed from outside only, nothing is fixed.
 HINTS={"www.example.com": ["my-web-container", "cloudflared.service"], "status.example.com": ["@a1-health", "health-web"]}
 C
 fi

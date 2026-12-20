@@ -3,8 +3,6 @@
 Scripts and configs for running a useful server on Oracle Cloud's **Always Free** ARM instance (Ampere A1),
 without getting billed, plus a few tools for letting AI agents work on it safely.
 
-Comments inside the scripts are in Vietnamese; this README is the English entry point.
-
 > **Check Oracle's current Always Free limits for your own account before creating anything.**
 > Limits and rules change; on a Pay-As-You-Go account, anything over the free allowance is billed.
 > `oci/quota.sh` and `oci/budget.sh` exist to stop that from happening silently.
@@ -19,6 +17,9 @@ Comments inside the scripts are in Vietnamese; this README is the English entry 
 | `kuma-agent/` | Self-healing: Uptime Kuma webhook → collect read-only diagnostics → ask Claude (no tools) to pick **one** action from an allowlist → run it → report to Telegram. Rate-limited per monitor and per hour |
 | `ssh-approve/` | Let an agent SSH into your other servers **only after you approve on your phone**: uses Tailscale SSH "check" mode and forwards the approval link to Telegram. The agent's machine holds no SSH keys for those servers |
 | `desktop/` | XFCE desktop in Docker (xrdp + xorgxrdp, web access via Guacamole + Cloudflare Tunnel), a second user for agents, an MCP server that exposes screenshot/mouse/keyboard/shell, Playwright MCP, a Bearer-token gateway, and a "restore to clean baseline" tool |
+| `desktop/mcp/mac-desk-mcp.py`, `win-desk-mcp.py` | Optional MCP servers that let an agent drive a **macOS VM** (through QEMU's VNC port, nothing installed in the guest; standard library only) and a **Windows 11 VM** (through its own RDP session on Xvfb) on a Proxmox host, with power on/off and "roll back to a clean snapshot". Passwords and the Proxmox API token are read from files in `~/mcp/`; give the token only `VM.Audit` + `VM.PowerMgmt` on that one VM (plus `VM.Snapshot.Rollback` if you use restore). `desktop/guacamole/` adds the same two VMs as Guacamole connections |
+| `desktop/mackeys/` | Mac-style keys (Cmd = Ctrl, Cmd/Option + arrows, Cmd+Backspace) for the Linux desktop when you connect from a Mac |
+| `hestia/` | HestiaCP on ARM in Docker, and a script that restores every user from Hestia's own backups (for moving from an x86 server) |
 | `redroid/` | Android 15 (redroid) on ARM for instrumentation tests over adb |
 | `objstore/` | Mount the free 20 GB Object Storage bucket with rclone using **instance principal** auth (no keys on the VM) |
 

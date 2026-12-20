@@ -1,0 +1,15 @@
+// Mac-style navigation keys (Cmd is already Control through altwin:ctrl_win).
+// Cmd+←/→ = Home/End · Cmd+↑/↓ = Ctrl+Home/End · Option+←/→ = Ctrl+←/→ · Option+Backspace = Ctrl+Backspace · Cmd+Backspace = F13 (XFCE runs mac-killline: delete to start of line)
+partial xkb_symbols "nav" {
+    key <LEFT> { type[Group1] = "MACNAV", symbols[Group1] = [ Left, Left, Left ],
+        actions[Group1] = [ NoAction(), RedirectKey(key=<HOME>, clearMods=Control), RedirectKey(key=<LEFT>, mods=Control, clearMods=Mod1) ] };
+    key <RGHT> { type[Group1] = "MACNAV", symbols[Group1] = [ Right, Right, Right ],
+        actions[Group1] = [ NoAction(), RedirectKey(key=<END>, clearMods=Control), RedirectKey(key=<RGHT>, mods=Control, clearMods=Mod1) ] };
+    key <UP>   { type[Group1] = "MACNAV", symbols[Group1] = [ Up, Up, Up ],
+        actions[Group1] = [ NoAction(), RedirectKey(key=<HOME>), NoAction() ] };
+    key <DOWN> { type[Group1] = "MACNAV", symbols[Group1] = [ Down, Down, Down ],
+        actions[Group1] = [ NoAction(), RedirectKey(key=<END>), NoAction() ] };
+    key <BKSP> { type[Group1] = "MACNAV", symbols[Group1] = [ BackSpace, BackSpace, BackSpace ],
+        actions[Group1] = [ NoAction(), RedirectKey(key=<FK13>, clearMods=Control), RedirectKey(key=<BKSP>, mods=Control, clearMods=Mod1) ] };
+    key <FK13> { [ F13 ] };
+};

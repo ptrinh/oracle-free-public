@@ -1,13 +1,13 @@
 #!/bin/bash
-# Mount bucket Object Storage (Always Free 20 GB) tại /storage/oracle1 trên máy A1.
-# Xác thực bằng instance principal: không có khoá nào trên máy (dynamic group + policy tạo bằng ../oci/objstore.sh).
-# Chạy trên máy A1 bằng user có sudo:
+# Mount the Object Storage bucket (Always Free 20 GB) at /storage/oracle1 on the A1 machine.
+# Authenticates with instance principal: no key on the machine (dynamic group + policy created by ../oci/objstore.sh).
+# Run on the A1 machine as a user with sudo:
 #   OS_NAMESPACE=$(oci os ns get …) OS_COMPARTMENT=<OCID> OS_REGION=ap-singapore-2 OS_BUCKET=a1-storage bash setup.sh
 set -euo pipefail
 : "${OS_NAMESPACE:?set OS_NAMESPACE (oci os ns get)}" "${OS_COMPARTMENT:?set OS_COMPARTMENT (tenancy or compartment OCID)}" "${OS_REGION:?set OS_REGION}"
 OS_BUCKET=${OS_BUCKET:-a1-storage}
-# rclone của apt (1.60) chưa có backend oracleobjectstorage, và bản đó đang dùng cho backup restic,
-# nên cài một bản rclone chính thức riêng ở /opt/rclone-oracle1, không đụng /usr/bin/rclone.
+# apt's rclone (1.60) has no oracleobjectstorage backend yet, and that copy is used for the restic backups,
+# so install a separate official rclone build at /opt/rclone-oracle1 and leave /usr/bin/rclone alone.
 if [ ! -x /opt/rclone-oracle1/rclone ]; then
   T=$(mktemp -d); cd "$T"
   curl -fsSLO https://downloads.rclone.org/rclone-current-linux-arm64.zip

@@ -5,7 +5,7 @@ Wants=docker.service
 
 [Service]
 Type=simple
-# Kuma (mạng docker0) gọi tới 172.17.0.1:8790; INPUT của máy mặc định REJECT nên mở riêng cổng này cho docker0
+# Kuma (docker0 network) calls 172.17.0.1:8790; the host's INPUT chain defaults to REJECT, so open just this port for docker0
 ExecStartPre=/bin/sh -c 'iptables -C INPUT -i docker0 -s 172.17.0.0/16 -d 172.17.0.1 -p tcp --dport 8790 -j ACCEPT 2>/dev/null || iptables -I INPUT -i docker0 -s 172.17.0.0/16 -d 172.17.0.1 -p tcp --dport 8790 -j ACCEPT'
 ExecStart=/usr/bin/python3 /usr/local/sbin/kuma-agent
 ExecStopPost=-/bin/sh -c 'iptables -D INPUT -i docker0 -s 172.17.0.0/16 -d 172.17.0.1 -p tcp --dport 8790 -j ACCEPT'

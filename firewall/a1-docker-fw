@@ -1,10 +1,10 @@
 #!/bin/bash
-# Chặn container Docker trên A1 gọi ra hai nơi không cần thiết (20/12/2026):
-#  1. Dịch vụ metadata của Oracle (169.254.0.0/16): trả khoá danh tính của máy.
-#  2. Tailnet (100.64.0.0/10) từ mạng của Hestia: site WordPress bị chiếm không với tới máy khác.
-# Chạy lại được nhiều lần; gỡ: a1-docker-fw off
+# Blocks Docker containers on A1 from reaching two places they have no need for (20 Dec 2026):
+#  1. Oracle's metadata service (169.254.0.0/16): it hands out the machine's identity keys.
+#  2. The tailnet (100.64.0.0/10) from the Hestia network: a compromised WordPress site cannot reach other machines.
+# Safe to re-run; to remove: a1-docker-fw off
 set -u
-HESTIA_NET=${HESTIA_NET:-web_default}   # mạng docker của các site web cần cách ly khỏi tailnet
+HESTIA_NET=${HESTIA_NET:-web_default}   # docker network of the web sites to isolate from the tailnet
 act=${1:-on}
 rule() { # rule <args...>
   if [ "$act" = off ]; then iptables -D DOCKER-USER "$@" 2>/dev/null || true
@@ -14,11 +14,11 @@ iptables -N DOCKER-USER 2>/dev/null || true
 rule -s 172.16.0.0/12 -d 169.254.0.0/16 -m comment --comment a1-docker-fw:metadata -j REJECT
 sub=$(docker network inspect "$HESTIA_NET" --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}' 2>/dev/null)
 if [ -n "$sub" ]; then
-  # Tailscale chèn ts-forward lên đầu FORWARD (trước DOCKER-USER) và cho qua mọi gói ra tailscale0,
-  # nên luật này phải nằm ở bảng raw/PREROUTING, được xét trước.
+  # Tailscale inserts ts-forward at the top of FORWARD (before DOCKER-USER) and accepts every packet going out tailscale0,
+  # so this rule must live in the raw/PREROUTING table, which is evaluated first.
   iptables -D DOCKER-USER -s "$sub" -d 100.64.0.0/10 -m comment --comment a1-docker-fw:hestia-tailnet -j REJECT 2>/dev/null || true
   if [ "$act" = off ]; then iptables -t raw -D PREROUTING -s "$sub" -d 100.64.0.0/10 -m comment --comment a1-docker-fw:hestia-tailnet -j DROP 2>/dev/null || true
   else iptables -t raw -C PREROUTING -s "$sub" -d 100.64.0.0/10 -m comment --comment a1-docker-fw:hestia-tailnet -j DROP 2>/dev/null || iptables -t raw -I PREROUTING -s "$sub" -d 100.64.0.0/10 -m comment --comment a1-docker-fw:hestia-tailnet -j DROP; fi
 else
-  echo "a1-docker-fw: không thấy mạng $HESTIA_NET, bỏ qua luật tailnet" >&2
+  echo "a1-docker-fw: network $HESTIA_NET not found, skipping the tailnet rule" >&2
 fi

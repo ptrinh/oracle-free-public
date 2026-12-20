@@ -1,10 +1,10 @@
-# Android trong container (redroid) để test app. ADB chỉ nghe trên 127.0.0.1;
-# ra ngoài qua `tailscale serve --tcp 5555` (chỉ trong tailnet). ADB của redroid KHÔNG có xác thực.
+# Android in a container (redroid) for app testing. ADB listens on 127.0.0.1 only;
+# exposed via `tailscale serve --tcp 5555` (tailnet only). redroid's ADB has NO authentication.
 services:
   redroid:
     image: redroid/redroid:${REDROID_TAG:-15.0.0_64only-latest}
     container_name: redroid
-    privileged: true            # redroid bắt buộc
+    privileged: true            # required by redroid
     volumes: ["./data-${REDROID_TAG:-15.0.0_64only-latest}:/data"]
     ports: ["127.0.0.1:5555:5555"]
     command:

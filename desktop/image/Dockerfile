@@ -1,4 +1,4 @@
-# Desktop XFCE + xrdp mới (H.264 x264, FUSE: copy file qua clipboard / gắn ổ) + xorgxrdp. User: user (uid 1000) + agent (uid 1001).
+# XFCE desktop + recent xrdp (H.264 x264, FUSE: copy files via clipboard / mount drives) + xorgxrdp. Users: user (uid 1000) + agent (uid 1001).
 FROM ubuntu:24.04 AS build
 ARG XRDP=0.10.7 XORGXRDP=0.10.5
 ENV DEBIAN_FRONTEND=noninteractive
@@ -39,7 +39,7 @@ RUN userdel -r ubuntu 2>/dev/null; useradd -m -u 1000 -s /bin/bash -G sudo user 
  && sed -i 's#^certificate=.*#certificate=/etc/desktop/cert.pem#; s#^key_file=.*#key_file=/etc/desktop/key.pem#' /etc/xrdp/xrdp.ini \
  && sed -i -E 's/^fps_num = 60$/fps_num = 24/; s/^threads = 1( |$)/threads = 2\1/' /etc/xrdp/gfx.toml \
  && ldconfig
-# cron (apt cập nhật hằng ngày; container không có systemd), ss, tự cập nhật bảo mật, Cloudflare WARP
+# cron (daily apt updates; the container has no systemd), ss, automatic security updates, Cloudflare WARP
 RUN curl -fsSL https://pkg.cloudflareclient.com/pubkey.gpg | gpg --dearmor -o /etc/apt/keyrings/cloudflare-warp.gpg \
  && echo "deb [arch=arm64 signed-by=/etc/apt/keyrings/cloudflare-warp.gpg] https://pkg.cloudflareclient.com/ noble main" > /etc/apt/sources.list.d/cloudflare-client.list \
  && apt-get update && apt-get install -y --no-install-recommends cron iproute2 unattended-upgrades cloudflare-warp freerdp3-x11 xvfb xclip \

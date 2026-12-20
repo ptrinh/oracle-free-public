@@ -1,6 +1,6 @@
 #!/bin/bash
-# Chạy máy chủ MCP Playwright cho Claude Code, dùng Chrome đã cài.
-# Có phiên desktop của user hiện tại ⇒ mở Chrome trên màn hình đó (xem được qua RDP); không có ⇒ chạy ngầm.
+# Runs the Playwright MCP server for Claude Code, using the installed Chrome.
+# If the current user has a desktop session ⇒ open Chrome on that screen (visible over RDP); otherwise ⇒ run headless.
 if [ -z "$DISPLAY" ]; then
   P=$(pgrep -u "$(id -u)" -x xfce4-panel | head -1)
   [ -n "$P" ] && export $(tr '\0' '\n' < /proc/$P/environ | grep -E '^(DISPLAY|XAUTHORITY|DBUS_SESSION_BUS_ADDRESS)=')

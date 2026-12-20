@@ -1,5 +1,5 @@
 [Unit]
-Description=Chan container goi metadata Oracle va tailnet (a1-docker-fw)
+Description=Block containers from reaching the Oracle metadata service and the tailnet (a1-docker-fw)
 After=docker.service
 Wants=docker.service
 PartOf=docker.service

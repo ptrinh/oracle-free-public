@@ -1,4 +1,4 @@
-# Cổng vào cho hai máy chủ MCP trong desktop: bắt buộc "Authorization: Bearer <MCP_TOKEN>".
+# Entry gateway for the MCP servers in the desktop: requires "Authorization: Bearer <MCP_TOKEN>".
 {
 	auto_https off
 	admin off
@@ -17,4 +17,10 @@
 }
 :8932 {
 	import gate rdesktop:8932
+}
+:8933 {
+	import gate rdesktop:8933
+}
+:8934 {
+	import gate rdesktop:8934
 }

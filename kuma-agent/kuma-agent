@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Nhận webhook của Uptime Kuma, nhờ Claude chẩn đoán, tự sửa trong phạm vi cho phép, báo về Telegram.
+"""Receives Uptime Kuma webhooks, asks Claude to diagnose, auto-fixes within the allowed scope, reports to Telegram.
 
-Luồng: Kuma -> POST http://172.17.0.1:8790/kuma (header X-Kuma-Secret) -> hàng đợi ->
-  DOWN: gom chẩn đoán (chỉ đọc) -> claude -p trong desktop agent (không công cụ) chọn MỘT hành động ->
-        máy chủ kiểm tra hành động thuộc danh sách cho phép của monitor đó -> thực hiện -> đo lại -> Telegram
-  UP:   nếu trước đó đã báo DOWN thì nhắn "đã hồi phục".
-Giới hạn: mỗi monitor tối đa 1 lần điều tra / 30 phút; mỗi đích tối đa 1 lần sửa / 30 phút; toàn máy tối đa 4 lần sửa / giờ.
-Nội dung từ Kuma và từ máy đích là dữ liệu không tin được: Claude không có công cụ, và chỉ được chọn hành động trong danh sách.
-Cấu hình: /etc/kuma-agent.conf (root 600). Trạng thái: /var/lib/kuma-agent/state.json. Log: /var/log/kuma-agent.log
+Flow: Kuma -> POST http://172.17.0.1:8790/kuma (header X-Kuma-Secret) -> queue ->
+  DOWN: collect diagnostics (read-only) -> claude -p in the agent desktop (no tools) picks ONE action ->
+        this server checks the action is on that monitor's allowlist -> runs it -> re-probes -> Telegram
+  UP:   if a DOWN was reported earlier, sends "recovered".
+Limits: at most 1 investigation per monitor / 30 minutes; at most 1 fix per target / 30 minutes; at most 4 fixes / hour host-wide.
+Content from Kuma and from the target machine is untrusted data: Claude has no tools and may only pick an action from the list.
+Config: /etc/kuma-agent.conf (root 600). State: /var/lib/kuma-agent/state.json. Log: /var/log/kuma-agent.log
 """
 import hmac, http.server, json, os, queue, re, secrets, subprocess, sys, threading, time, urllib.parse, urllib.request
 
@@ -44,11 +44,11 @@ def save_state(s):
 def telegram(text):
     data = urllib.parse.urlencode({"chat_id": C["TG_CHAT"], "text": text[:3900], "disable_web_page_preview": "true"}).encode()
     try: urllib.request.urlopen("https://api.telegram.org/bot%s/sendMessage" % C["TG_TOKEN"], data, timeout=20).read()
-    except Exception as e: log("telegram lỗi:", type(e).__name__)
+    except Exception as e: log("telegram error:", type(e).__name__)
 
-# ---------- chẩn đoán (chỉ đọc) ----------
+# ---------- diagnostics (read-only) ----------
 def probe(url):
-    if not url or not url.startswith(("http://", "https://")): return "không có URL HTTP"
+    if not url or not url.startswith(("http://", "https://")): return "no HTTP URL"
     rc, out = sh(["curl", "-sS", "-o", "/dev/null", "-m", "20", "-w",
                   "http=%{http_code} time=%{time_total}s ip=%{remote_ip} tls_verify=%{ssl_verify_result}", url], 30)
     return out[-300:]
@@ -67,7 +67,7 @@ def group_of(name):
             "hestia" if name.startswith("hestia") else re.split(r"[-_]", name)[0])
 
 def targets_for(host, cs):
-    """Đích được phép sửa cho monitor này. Không có gợi ý cho host đó => không được sửa gì trên A1."""
+    """Targets this monitor is allowed to fix. No hint for that host => nothing on A1 may be fixed."""
     t = {"container": [], "unit": []}
     for item in C["HINTS"].get(host, []):
         if item == "@a1-health":
@@ -119,50 +119,50 @@ Kuma message: {kuma_msg[:800]}
 END DATA {nonce}
 
 Reply with ONLY one JSON object, no prose, keys:
-"summary_vi": 1-3 short sentences in Vietnamese explaining the likely cause,
+"summary": 1-3 short sentences in English explaining the likely cause,
 "action": one string exactly from the allowed list,
-"why_vi": one short Vietnamese sentence for the chosen action (or what a human should check if "none")."""
+"why": one short English sentence for the chosen action (or what a human should check if "none")."""
     cmd = ["docker", "exec", "-i", "-u", "agent", "-e", "HOME=/home/agent", "-e", "TELEGRAM_STATE_DIR=/home/agent/kuma-agent/no-telegram",
            "-w", "/home/agent/kuma-agent", "rdesktop", "bash", "-lc",
            "mkdir -p no-telegram; exec claude -p --model sonnet --tools '' --strict-mcp-config --no-session-persistence --max-turns 2"]
     rc, out = sh(cmd, 300, prompt)
     m = re.search(r"\{.*\}", out, re.S)
-    if rc != 0 or not m: return None, "Claude không trả lời được (rc=%s): %s" % (rc, out[-200:])
+    if rc != 0 or not m: return None, "Claude could not answer (rc=%s): %s" % (rc, out[-200:])
     try: d = json.loads(m.group(0))
-    except Exception: return None, "Claude trả về không phải JSON"
-    if d.get("action") not in options: d["action"] = "none"; d["why_vi"] = "hành động đề xuất ngoài danh sách cho phép nên bị bỏ qua"
+    except Exception: return None, "Claude did not return JSON"
+    if d.get("action") not in options: d["action"] = "none"; d["why"] = "the proposed action is not on the allowlist, so it was ignored"
     return d, None
 
-# ---------- sửa ----------
+# ---------- fix ----------
 def do_fix(action, st):
     kind, _, target = action.partition(":")
     now = time.time()
     st["fix_log"] = [t for t in st["fix_log"] if now - t < 3600]
-    if len(st["fix_log"]) >= MAX_FIX_PER_HOUR: return False, "đã sửa %d lần trong giờ qua, dừng để người xem" % len(st["fix_log"])
-    if now - st["fixed"].get(action, 0) < FIX_EVERY: return False, "đã thử đúng việc này trong 30 phút qua, không lặp lại"
+    if len(st["fix_log"]) >= MAX_FIX_PER_HOUR: return False, "already fixed %d times in the past hour, stopping for a human to look" % len(st["fix_log"])
+    if now - st["fixed"].get(action, 0) < FIX_EVERY: return False, "this exact action was already tried in the past 30 minutes, not repeating"
     if kind == "restart_container": rc, out = sh(["docker", "restart", "-t", "20", target], 120)
     elif kind == "restart_unit": rc, out = sh(["systemctl", "restart", target], 120)
-    else: return False, "không rõ hành động"
+    else: return False, "unknown action"
     st["fix_log"].append(now); st["fixed"][action] = now
-    return rc == 0, ("đã chạy " if rc == 0 else "lỗi khi chạy ") + action + ("" if rc == 0 else ": " + out[-200:])
+    return rc == 0, ("ran " if rc == 0 else "error running ") + action + ("" if rc == 0 else ": " + out[-200:])
 
-# ---------- xử lý sự kiện ----------
+# ---------- event handling ----------
 def handle(ev):
     hb, mon = ev.get("heartbeat") or {}, ev.get("monitor") or {}
     name = mon.get("name") or "?"; url = mon.get("url") or ""; status = hb.get("status")
     host = urllib.parse.urlparse(url).hostname or (mon.get("hostname") or "")
     st = load_state(); now = time.time()
     if not hb:
-        telegram("🧪 kuma-agent: đã nhận thông báo thử từ Uptime Kuma."); return
+        telegram("🧪 kuma-agent: received a test notification from Uptime Kuma."); return
     if status == 1:
         if name in st["open"]:
             del st["open"][name]; save_state(st)
-            telegram("✅ %s đã hồi phục.\n%s" % (name, (hb.get("msg") or "")[:200]))
+            telegram("✅ %s has recovered.\n%s" % (name, (hb.get("msg") or "")[:200]))
         return
     if status != 0: return
     st["open"][name] = now
     if now - st["investigated"].get(name, 0) < INVESTIGATE_EVERY:
-        save_state(st); log("bỏ qua (vừa điều tra):", name); return
+        save_state(st); log("skipped (recently investigated):", name); return
     st["investigated"][name] = now; save_state(st)
     cs = containers(); allowed = targets_for(host, cs)
     diag = diagnostics(name, url, host, cs, allowed)
@@ -171,26 +171,26 @@ def handle(ev):
     if err:
         lines += ["", "⚠️ " + err, "", diag[:1200]]
     else:
-        lines += ["", "Chẩn đoán: " + d.get("summary_vi", "")]
+        lines += ["", "Diagnosis: " + d.get("summary", "")]
         act = d["action"]
         if act == "none":
-            lines += ["Không tự sửa: " + d.get("why_vi", "")]
-            if not (allowed["container"] or allowed["unit"]): lines += ["(dịch vụ này không chạy trên A1, agent chỉ được xem từ bên ngoài)"]
+            lines += ["Not auto-fixing: " + d.get("why", "")]
+            if not (allowed["container"] or allowed["unit"]): lines += ["(this service does not run on A1; the agent can only observe it from outside)"]
         else:
             st = load_state(); ok, what = do_fix(act, st); save_state(st)
-            lines += ["Tự sửa: " + what + " (" + d.get("why_vi", "") + ")"]
+            lines += ["Auto-fix: " + what + " (" + d.get("why", "") + ")"]
             if ok:
                 time.sleep(RECHECK_AFTER)
-                lines += ["Đo lại sau %ds: %s" % (RECHECK_AFTER, probe(url))]
-    lines += ["", "Trả lời tin này nếu muốn mình xem sâu hơn."]
-    telegram("\n".join(lines)); log("xong:", name, (d or {}).get("action"), err or "", "|", (d or {}).get("summary_vi", "")[:300])
+                lines += ["Re-probe after %ds: %s" % (RECHECK_AFTER, probe(url))]
+    lines += ["", "Reply to this message if you want me to dig deeper."]
+    telegram("\n".join(lines)); log("done:", name, (d or {}).get("action"), err or "", "|", (d or {}).get("summary", "")[:300])
 
 Q = queue.Queue(maxsize=50)
 def worker():
     while True:
         ev = Q.get()
         try: handle(ev)
-        except Exception as e: log("lỗi xử lý:", repr(e)[:300])
+        except Exception as e: log("handler error:", repr(e)[:300])
 
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass

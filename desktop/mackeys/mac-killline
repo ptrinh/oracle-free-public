@@ -1,0 +1,11 @@
+#!/bin/sh
+# Mac-style Cmd+Backspace: delete from the cursor to the start of the line. Terminals get Ctrl+U, other apps Shift+Home then Backspace.
+# XFCE runs this script on F13 (see ~/.xkb/symbols/maclike). While Backspace is still held, XFCE has the keyboard grabbed
+# so synthetic keys do not reach the app ⇒ release Backspace synthetically first so that XFCE lets go.
+pid=$(xdotool getactivewindow getwindowpid 2>/dev/null); app=$(cat /proc/$pid/comm 2>/dev/null)
+echo "$(date +%T) killline app=$app" >> "$HOME/.cache/mackeys.log"
+xdotool keyup BackSpace
+case "$app" in
+  tilix|xfce4-terminal|gnome-terminal-|xterm|kitty|alacritty) xdotool key --clearmodifiers ctrl+u ;;
+  *) xdotool key --clearmodifiers shift+Home BackSpace ;;
+esac
