@@ -3,6 +3,10 @@
 Scripts and configs for running a useful server on Oracle Cloud's **Always Free** ARM instance (Ampere A1),
 without getting billed, plus a few tools for letting AI agents work on it safely.
 
+![What runs on one free A1 instance: ways in, services, storage, backup and alerts](docs/a1-overview.png)
+
+*One real setup built with these scripts: what a single free A1 instance runs.*
+
 > **Check Oracle's current Always Free limits for your own account before creating anything.**
 > Limits and rules change; on a Pay-As-You-Go account, anything over the free allowance is billed.
 > `oci/quota.sh` and `oci/budget.sh` exist to stop that from happening silently.
