@@ -20,6 +20,8 @@ without getting billed, plus a few tools for letting AI agents work on it safely
 | `desktop/mcp/mac-desk-mcp.py`, `win-desk-mcp.py` | Optional MCP servers that let an agent drive a **macOS VM** (through QEMU's VNC port, nothing installed in the guest; standard library only) and a **Windows 11 VM** (through its own RDP session on Xvfb) on a Proxmox host, with power on/off and "roll back to a clean snapshot". Passwords and the Proxmox API token are read from files in `~/mcp/`; give the token only `VM.Audit` + `VM.PowerMgmt` on that one VM (plus `VM.Snapshot.Rollback` if you use restore). `desktop/guacamole/` adds the same two VMs as Guacamole connections |
 | `desktop/mackeys/` | Mac-style keys (Cmd = Ctrl, Cmd/Option + arrows, Cmd+Backspace) for the Linux desktop when you connect from a Mac |
 | `hestia/` | HestiaCP on ARM in Docker, and a script that restores every user from Hestia's own backups (for moving from an x86 server) |
+| `runner/` | Self-hosted **GitHub Actions runner** on ARM64: a no-sudo user with rootless Docker, one runner per repo (`runs-on: [self-hosted, arm64-a1]`) |
+| `ci-test/` | `swift-test` (Swift tests in a container) and `android-itest` (instrumented Android tests on redroid, queued across runners) |
 | `redroid/` | Android 15 (redroid) on ARM for instrumentation tests over adb |
 | `objstore/` | Mount the free 20 GB Object Storage bucket with rclone using **instance principal** auth (no keys on the VM) |
 

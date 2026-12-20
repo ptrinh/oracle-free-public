@@ -1,0 +1,7 @@
+#!/bin/bash
+# Run `swift test` on Linux ARM64 in a container (no Swift install on the host).
+#   swift-test <repo root> [package dir inside the repo, default .] [swift test arguments…]
+# Mounts the whole repo because tests may read fixtures outside the package.
+set -euo pipefail
+ROOT=$(cd "${1:?missing repo dir}" && pwd); PKG="${2:-.}"; shift; [ $# -gt 0 ] && shift
+exec docker run --rm --cpus "${SWIFT_CPUS:-3}" -m "${SWIFT_MEM:-8g}" -v "$ROOT":/repo -w "/repo/$PKG" "swift:${SWIFT_TAG:-6.4-noble}" swift test "$@"

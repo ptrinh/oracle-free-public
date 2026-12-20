@@ -1,0 +1,25 @@
+#!/bin/bash
+# Run Android instrumented tests on this machine's redroid.
+#   android-itest <app.apk> <test.apk> [extra `am instrument` arguments, e.g. -e class com.example.FooTest]
+# One Android device is shared by all runners ⇒ jobs queue with flock. Exits 0 when every test passes.
+set -uo pipefail
+APP="${1:?missing app.apk}"; TEST="${2:?missing test.apk}"; shift 2
+DEV="${ANDROID_SERIAL:-127.0.0.1:5555}"
+exec 9>/tmp/android-itest.lock; flock -w 3600 9 || { echo "android-itest: waited over 1 hour for the Android device"; exit 75; }
+adb connect "$DEV" >/dev/null 2>&1
+for i in $(seq 1 30); do [ "$(adb -s "$DEV" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
+[ "$i" = 30 ] && { echo "android-itest: redroid not ready ($DEV)"; exit 69; }
+A="adb -s $DEV"
+before=$($A shell pm list instrumentation | sort)
+$A install -r -t -g "$APP" >/dev/null || { echo "android-itest: app install failed"; exit 65; }
+$A install -r -t -g "$TEST" >/dev/null || { echo "android-itest: test apk install failed"; exit 65; }
+INST=$(comm -13 <(echo "$before") <($A shell pm list instrumentation | sort) | head -1)
+[ -z "$INST" ] && INST=$($A shell pm list instrumentation | tail -1)
+COMP=$(echo "$INST" | sed -E 's/^instrumentation:([^ ]+) .*/\1/'); TARGET=$(echo "$INST" | sed -E 's/.*target=([^)]+)\).*/\1/'); TPKG=${COMP%%/*}
+echo "android-itest: $COMP → $TARGET on Android $($A shell getprop ro.build.version.release | tr -d '\r') ($DEV)"
+$A logcat -c 2>/dev/null
+OUT=$(mktemp); $A shell am instrument -w "$@" "$COMP" 2>&1 | tr -d '\r' | tee "$OUT"
+rc=1; grep -qE '^OK \([0-9]+ tests?\)' "$OUT" && ! grep -qE 'FAILURES!!!|INSTRUMENTATION_(FAILED|ABORTED)|Process crashed' "$OUT" && rc=0
+[ $rc = 0 ] || $A logcat -d -t 400 '*:E' | tail -60
+$A uninstall "$TPKG" >/dev/null 2>&1; [ "$TARGET" != "$TPKG" ] && $A uninstall "$TARGET" >/dev/null 2>&1
+rm -f "$OUT"; exit $rc
