@@ -1,0 +1,17 @@
+# Android trong container (redroid) để test app. ADB chỉ nghe trên 127.0.0.1;
+# ra ngoài qua `tailscale serve --tcp 5555` (chỉ trong tailnet). ADB của redroid KHÔNG có xác thực.
+services:
+  redroid:
+    image: redroid/redroid:${REDROID_TAG:-15.0.0_64only-latest}
+    container_name: redroid
+    privileged: true            # redroid bắt buộc
+    volumes: ["./data-${REDROID_TAG:-15.0.0_64only-latest}:/data"]
+    ports: ["127.0.0.1:5555:5555"]
+    command:
+      - androidboot.redroid_gpu_mode=guest
+      - androidboot.redroid_width=1080
+      - androidboot.redroid_height=${REDROID_HEIGHT:-1920}
+      - androidboot.redroid_dpi=420
+    mem_limit: 4g
+    cpus: 2
+    restart: unless-stopped

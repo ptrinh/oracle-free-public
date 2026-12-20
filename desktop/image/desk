@@ -1,0 +1,34 @@
+#!/bin/bash
+# desk — cho agent (Claude Code) nhìn và điều khiển desktop XFCE này: chụp màn hình, chuột, bàn phím.
+if [ -z "$DISPLAY" ]; then   # chạy ngoài phiên (tmux, ssh): mượn môi trường của phiên desktop đang mở
+  P=$(pgrep -u "$(id -u)" -x xfce4-panel | head -1)
+  [ -n "$P" ] || { echo "desk: chưa có phiên desktop nào đang mở (đăng nhập RDP/web trước)" >&2; exit 1; }
+  export $(tr '\0' '\n' < /proc/$P/environ | grep -E '^(DISPLAY|XAUTHORITY|DBUS_SESSION_BUS_ADDRESS)=')
+fi
+cmd=$1; shift || true
+case "$cmd" in
+  shot)    f=${1:-/tmp/desk-shot.png}; rm -f "$f"; xfce4-screenshooter -f -s "$f" >/dev/null 2>&1; [ -s "$f" ] && echo "$f" ;;
+  size)    xdotool getdisplaygeometry ;;
+  move)    xdotool mousemove "$1" "$2" ;;
+  click)   xdotool mousemove "$1" "$2" click "${3:-1}" ;;          # nút: 1 trái, 2 giữa, 3 phải
+  dclick)  xdotool mousemove "$1" "$2" click --repeat 2 --delay 120 1 ;;
+  drag)    xdotool mousemove "$1" "$2" mousedown 1 mousemove "$3" "$4" mouseup 1 ;;
+  scroll)  n=${2:-3}; [ "$1" = up ] && b=4 || b=5; xdotool click --repeat "$n" "$b" ;;
+  key)     xdotool key "$@" ;;                                       # vd: ctrl+l, Return, alt+F4
+  type)    s=$(fcitx5-remote 2>/dev/null); [ "$s" = 2 ] && fcitx5-remote -c   # tắt bộ gõ để không bị bỏ dấu
+           xdotool type --delay 25 -- "$*"; [ "$s" = 2 ] && fcitx5-remote -o ;;
+  windows) for w in $(xdotool search --onlyvisible --name '.+' 2>/dev/null); do echo "$w  $(xdotool getwindowname "$w")"; done ;;
+  focus)   xdotool windowactivate --sync "$1" ;;
+  open)    (setsid "$@" >/dev/null 2>&1 &) ;;                        # mở app, vd: desk open google-chrome https://…
+  *) cat <<H
+desk shot [file.png]        chụp màn hình (mặc định /tmp/desk-shot.png) — đọc ảnh rồi lấy toạ độ
+desk size                   kích thước màn hình
+desk click X Y [nút]        bấm chuột     | desk dclick X Y | desk move X Y | desk drag X1 Y1 X2 Y2
+desk scroll up|down [n]     cuộn
+desk type "văn bản"         gõ chữ (tự tắt bộ gõ tiếng Việt trong lúc gõ)
+desk key ctrl+l Return      bấm phím / tổ hợp phím
+desk windows | focus ID     liệt kê / chọn cửa sổ
+desk open <lệnh…>           mở ứng dụng
+H
+  ;;
+esac

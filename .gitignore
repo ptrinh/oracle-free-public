@@ -1,0 +1,13 @@
+oci/env.sh
+*.pem
+*.log
+*.out
+.DS_Store
+__pycache__/
+tunnel.env
+mcp.env
+*.pass
+state/
+home/
+home-agent/
+guac-home/

@@ -1,0 +1,20 @@
+# Cổng vào cho hai máy chủ MCP trong desktop: bắt buộc "Authorization: Bearer <MCP_TOKEN>".
+{
+	auto_https off
+	admin off
+}
+(gate) {
+	@ok header Authorization "Bearer {$MCP_TOKEN}"
+	handle @ok {
+		reverse_proxy {args[0]} {
+			flush_interval -1
+		}
+	}
+	respond 401
+}
+:8931 {
+	import gate rdesktop:8931
+}
+:8932 {
+	import gate rdesktop:8932
+}

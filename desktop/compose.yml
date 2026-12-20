@@ -1,0 +1,50 @@
+# A1 desktop: XFCE (xrdp + xorgxrdp) — web qua Guacamole + Cloudflare Tunnel/Access (desktop.example.com),
+# RDP gốc qua Tailscale (oracle-a1:3389, tailscale serve -> 127.0.0.1:3389).
+name: desktop
+services:
+  rdesktop:
+    build: ./image
+    image: a1-desktop:local
+    container_name: rdesktop
+    hostname: a1-desktop
+    environment: [TZ=UTC]
+    volumes: [./home:/home/user, ./home-agent:/home/agent, ./state:/etc/desktop, ./transfer:/home/user/Transfer,
+              ./var/cron:/var/spool/cron/crontabs, ./var/warp:/var/lib/cloudflare-warp]   # crontab + đăng ký WARP
+    ports: ["127.0.0.1:3389:3389"]
+    shm_size: 1gb
+    mem_limit: 12g        # trần cho desktop, chừa RAM cho dịch vụ khác của A1
+    cpus: 3
+    devices: [/dev/fuse, /dev/net/tun]   # FUSE: copy file qua clipboard + gắn ổ của máy khách RDP; TUN: Cloudflare WARP
+    cap_add: [SYS_ADMIN, NET_ADMIN]      # NET_ADMIN: WARP
+    sysctls: [net.ipv4.conf.all.src_valid_mark=1]
+    security_opt: [seccomp:unconfined, apparmor:unconfined]
+    restart: unless-stopped
+  guacd:
+    image: guacamole/guacd:1.6.0
+    container_name: guacd
+    volumes: [./transfer:/drive]
+    restart: unless-stopped
+  guacamole:
+    image: guacamole/guacamole:1.6.0
+    container_name: guacamole
+    environment: [GUACD_HOSTNAME=guacd, GUACAMOLE_HOME=/guac-home, WEBAPP_CONTEXT=ROOT]
+    volumes: [./guac-home:/guac-home:ro]
+    depends_on: [guacd]
+    restart: unless-stopped
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: desktop-tunnel
+    command: tunnel --no-autoupdate run
+    env_file: [./tunnel.env]
+    depends_on: [guacamole]
+    restart: unless-stopped
+  # Cổng MCP (MCP hub của bạn gọi qua Tailscale): Caddy kiểm Bearer token rồi chuyển vào desktop.
+  #   8931 = trình duyệt (Playwright MCP), 8932 = màn hình (desk-mcp). Chỉ nghe ở 127.0.0.1; tailscale serve mở ra tailnet.
+  mcp-gw:
+    image: caddy:2.11-alpine
+    container_name: desktop-mcp-gw
+    env_file: [./mcp.env]
+    volumes: [./mcp/Caddyfile:/etc/caddy/Caddyfile:ro]
+    ports: ["127.0.0.1:8931:8931", "127.0.0.1:8932:8932"]
+    mem_limit: 128m
+    restart: unless-stopped

@@ -1,0 +1,16 @@
+[Unit]
+Description=Uptime Kuma webhook -> Claude diagnosis -> allowlisted fix -> Telegram (kuma-agent)
+After=docker.service network-online.target
+Wants=docker.service
+
+[Service]
+Type=simple
+# Kuma (mạng docker0) gọi tới 172.17.0.1:8790; INPUT của máy mặc định REJECT nên mở riêng cổng này cho docker0
+ExecStartPre=/bin/sh -c 'iptables -C INPUT -i docker0 -s 172.17.0.0/16 -d 172.17.0.1 -p tcp --dport 8790 -j ACCEPT 2>/dev/null || iptables -I INPUT -i docker0 -s 172.17.0.0/16 -d 172.17.0.1 -p tcp --dport 8790 -j ACCEPT'
+ExecStart=/usr/bin/python3 /usr/local/sbin/kuma-agent
+ExecStopPost=-/bin/sh -c 'iptables -D INPUT -i docker0 -s 172.17.0.0/16 -d 172.17.0.1 -p tcp --dport 8790 -j ACCEPT'
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

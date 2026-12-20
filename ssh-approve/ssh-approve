@@ -1,0 +1,41 @@
+#!/bin/bash
+# ssh-approve "<lý do>" <host> [lệnh...]
+# SSH từ desktop A1 tới một server bật Tailscale SSH chế độ "check". Tailscale trả về link duyệt; script gửi
+# link đó về Telegram để chủ máy bấm và đăng nhập Tailscale trên điện thoại, rồi chờ (tối đa 15 phút).
+# Bước duyệt nằm ở Tailscale chứ không ở máy này: A1 không giữ khoá nào của server đích.
+# Sau khi duyệt, các lần SSH tới đúng máy đó không phải duyệt lại trong thời hạn của luật (mặc định 12 giờ).
+# Host cho phép: tên trong HOSTS dưới đây (thêm server mới khi đã bật `tailscale set --ssh` trên nó).
+set -u
+declare -A HOSTS=( [server1]=agentops@100.64.0.11 [server2]=agentops@100.64.0.12 )   # agentops: chỉ xem + bật/tắt êm VM/CT qua sudo (sudo qm|pct …)
+reason="${1:-}"; host="${2:-}"; shift 2 2>/dev/null || true
+[ -n "$reason" ] && [ -n "${HOSTS[$host]:-}" ] || { echo "dùng: ssh-approve \"<lý do>\" <$(echo ${!HOSTS[@]} | tr ' ' '|')> [lệnh...]" >&2; exit 2; }
+tg() {
+  local tok chat
+  tok=$(sed -n 's/^TELEGRAM_BOT_TOKEN=//p' ~/.claude/channels/telegram/.env 2>/dev/null)
+  chat=$(python3 -c 'import json,os; d=json.load(open(os.path.expanduser("~/.claude/channels/telegram/access.json"))); a=d.get("allowFrom") or d.get("allowlist") or []; print(a[0] if a else "")' 2>/dev/null)
+  [ -n "$tok" ] && [ -n "$chat" ] || { echo "ssh-approve: không gửi được Telegram (thiếu token/chat)" >&2; return 1; }
+  curl -s -m 20 -o /dev/null --data-urlencode "chat_id=$chat" --data-urlencode "text=$1" -d disable_web_page_preview=true \
+    "https://api.telegram.org/bot$tok/sendMessage"
+}
+err=$(mktemp); trap 'rm -f "$err"' EXIT
+timeout 900 ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "${HOSTS[$host]}" "$@" 2>"$err" &
+pid=$!; sent=""
+while kill -0 $pid 2>/dev/null; do
+  if [ -z "$sent" ]; then
+    url=$(grep -o 'https://login.tailscale.com/a/[A-Za-z0-9]*' "$err" | head -1)
+    if [ -n "$url" ]; then
+      tg "🔐 A1 xin SSH vào $host
+Lý do: $reason
+Lệnh: ${*:-(phiên shell)}
+
+Bấm để duyệt (đăng nhập Tailscale): $url
+Không duyệt thì yêu cầu tự huỷ sau 15 phút." && echo "ssh-approve: đã gửi link duyệt về Telegram, đang chờ..." >&2
+      sent=1
+    fi
+  fi
+  sleep 2
+done
+wait $pid; rc=$?
+grep -v -E '^# (Tailscale SSH requires|To authenticate)|^Warning: Permanently added' "$err" >&2
+[ $rc -eq 124 ] && { echo "ssh-approve: hết 15 phút mà chưa được duyệt" >&2; tg "⌛ Yêu cầu SSH vào $host đã hết hạn (chưa được duyệt)." >/dev/null; }
+exit $rc

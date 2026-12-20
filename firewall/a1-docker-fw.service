@@ -1,0 +1,15 @@
+[Unit]
+Description=Chan container goi metadata Oracle va tailnet (a1-docker-fw)
+After=docker.service
+Wants=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre=/bin/sleep 20
+ExecStart=/usr/local/sbin/a1-docker-fw on
+ExecStop=/usr/local/sbin/a1-docker-fw off
+
+[Install]
+WantedBy=multi-user.target docker.service

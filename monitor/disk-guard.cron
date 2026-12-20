@@ -1,0 +1,2 @@
+# disk-guard: báo tình trạng ổ đĩa về Uptime Kuma mỗi 5 phút
+*/5 * * * * root /usr/local/sbin/disk-guard
