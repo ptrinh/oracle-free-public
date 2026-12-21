@@ -18,7 +18,10 @@ without getting billed, plus a few tools for letting AI agents work on it safely
 | `oci/` | Oracle CLI scripts: create the A1 VM with retry on "out of capacity", free-only **quota** policy, a $1 **budget** with alerts, open ports, reserve the public IP, boot-volume **backup schedule** that stays within the 5 free backups, status overview |
 | `firewall/` | `a1-docker-fw`: stop containers from reaching the cloud **instance metadata** endpoint (169.254.169.254, which hands out the VM's identity keys) and keep a web-hosting network off your tailnet |
 | `monitor/` | `disk-guard`: disk-full alerts to Telegram and/or an Uptime Kuma push monitor |
-| `kuma-agent/` | Self-healing: Uptime Kuma webhook → collect read-only diagnostics → ask Claude (no tools) to pick **one** action from an allowlist → run it → report to Telegram. Rate-limited per monitor and per hour |
+| `kuma-agent/` | Self-healing: Uptime Kuma webhook → collect read-only diagnostics → ask Claude (no tools) to pick **one** action from an allowlist → run it → report to Telegram. Rate-limited per monitor and per hour. Falls back to a small local model (`ollama/`) when Claude cannot be reached; for services hosted elsewhere it checks sibling machines over Tailscale and waits out short blips instead of diagnosing them |
+| `ollama/` | A small local model (Ollama, CPU only, capped at 2 cores / 6 GB) used **only as a fallback** for `kuma-agent`, with measured speed and memory on a 4-core A1 |
+| `glitchtip-agent/` | Weekly: read unresolved issues from **GlitchTip** (Sentry-compatible), let Claude try a small fix in a clean clone (file tools only, no shell), then the script opens a **draft pull request**; issues that need nobody are marked ignored. Size, file-type and secret checks run before anything is pushed |
+| `claude-usage/` | `usage.py`: read the Claude subscription limits (5-hour, weekly, per model) of the logged-in Claude Code account without spending quota; alert at 80/90/100%, and switch an always-on session to a backup model while one model's limit is used up |
 | `ssh-approve/` | Let an agent SSH into your other servers **only after you approve on your phone**: uses Tailscale SSH "check" mode and forwards the approval link to Telegram. The agent's machine holds no SSH keys for those servers |
 | `desktop/` | XFCE desktop in Docker (xrdp + xorgxrdp, web access via Guacamole + Cloudflare Tunnel), a second user for agents, an MCP server that exposes screenshot/mouse/keyboard/shell, Playwright MCP, a Bearer-token gateway, and a "restore to clean baseline" tool |
 | `desktop/mcp/mac-desk-mcp.py`, `win-desk-mcp.py` | Optional MCP servers that let an agent drive a **macOS VM** (through QEMU's VNC port, nothing installed in the guest; standard library only) and a **Windows 11 VM** (through its own RDP session on Xvfb) on a Proxmox host, with power on/off and "roll back to a clean snapshot". Passwords and the Proxmox API token are read from files in `~/mcp/`; give the token only `VM.Audit` + `VM.PowerMgmt` on that one VM (plus `VM.Snapshot.Rollback` if you use restore). `desktop/guacamole/` adds the same two VMs as Guacamole connections |
@@ -48,6 +51,12 @@ Then pick the pieces you need from the other folders; each script explains its s
 - **Agents get the least they need.** `kuma-agent` lets Claude choose only from an allowlist you define per monitor
   (`HINTS`); monitors not listed are diagnosed and reported, never touched. `ssh-approve` pairs best with a
   dedicated user on each target with a narrow `sudoers` file.
+- **`glitchtip-agent` treats error reports as untrusted input.** Reports come from end-user devices, so Claude gets
+  file tools inside the clone only (no shell, no network, no MCP), cannot read the login directories, and never pushes:
+  the script does, to a `glitchtip/<id>` branch as a draft PR, after its own checks. Give it a token limited to
+  contents + pull requests on the repositories it should touch.
+- **`claude-usage` reads an undocumented endpoint** with the Claude Code login token on that machine. It can change
+  without notice; the script then exits with an error instead of reporting stale numbers as current.
 - **Tailscale SSH check mode approves a device, not a single command.** One approval lets every process on the
   agent's machine reach every server with Tailscale SSH enabled for the check period (12 h by default; shorter periods
   need a paid Tailscale plan).

@@ -16,6 +16,11 @@ BIND=172.17.0.1
 PORT=8790
 # monitor host -> what may be auto-fixed. Hosts not listed here: diagnosed from outside only, nothing is fixed.
 HINTS={"www.example.com": ["my-web-container", "cloudflared.service"], "status.example.com": ["@a1-health", "health-web"]}
+# monitor host that runs ELSEWHERE -> Tailscale peers at that site, to tell "whole site offline" from "service broken" (read-only)
+REMOTE={"home.example.com": ["home-server", "home-nas"]}
+# Optional: a small local model (see ../ollama) used only when Claude cannot be reached
+#LOCAL_URL=http://127.0.0.1:11434
+#LOCAL_MODEL=gemma3:4b
 C
 fi
 mkdir -p /var/lib/kuma-agent; chmod 700 /var/lib/kuma-agent; touch /var/log/kuma-agent.log; chmod 600 /var/log/kuma-agent.log

@@ -12,7 +12,7 @@ Config: /etc/kuma-agent.conf (root 600). State: /var/lib/kuma-agent/state.json. 
 import hmac, http.server, json, os, queue, re, secrets, subprocess, sys, threading, time, urllib.parse, urllib.request
 
 CONF = "/etc/kuma-agent.conf"; STATE = "/var/lib/kuma-agent/state.json"; LOG = "/var/log/kuma-agent.log"
-INVESTIGATE_EVERY = 1800; FIX_EVERY = 1800; MAX_FIX_PER_HOUR = 4; RECHECK_AFTER = 60
+INVESTIGATE_EVERY = 1800; FIX_EVERY = 1800; MAX_FIX_PER_HOUR = 4; RECHECK_AFTER = 60; BLIP_WAIT = 60
 
 def conf():
     c = {}
@@ -21,6 +21,7 @@ def conf():
         if l and not l.startswith("#") and "=" in l:
             k, v = l.split("=", 1); c[k.strip()] = v.strip().strip('"').strip("'")
     c["HINTS"] = json.loads(c.get("HINTS", "{}"))
+    c["REMOTE"] = json.loads(c.get("REMOTE", "{}"))     # monitor host -> Tailscale peers at the same site (only to see whether they are alive)
     return c
 C = conf()
 
@@ -80,9 +81,31 @@ def targets_for(host, cs):
     t["container"] = sorted(set(x for x in t["container"] if x != "rdesktop"))
     return t
 
+def peers(names):
+    """Machines at the same site as the service, seen from here over Tailscale: online? answering ping? Read-only."""
+    out = []
+    try: st = json.loads(sh(["tailscale", "status", "--json"], 15)[1]).get("Peer", {})
+    except Exception: st = {}
+    by = {(p.get("HostName") or "").lower(): p for p in st.values()}
+    by.update({(p.get("DNSName") or "").split(".")[0].lower(): p for p in st.values()})
+    for n in names[:5]:
+        p = by.get(n.lower())
+        if not p: out.append("%s: not in tailnet status" % n); continue
+        rc, pg = sh(["tailscale", "ping", "-c", "2", "--timeout", "4s", n], 15)
+        last = re.sub(r"\s+", " ", pg.splitlines()[-1] if pg else "")[:100]
+        out.append("%s: tailscale online=%s; ping: %s" % (n, p.get("Online"), last if rc == 0 else "FAILED (" + last + ")"))
+    return "\n".join(out)
+
 def diagnostics(mon, url, host, cs, allowed):
-    parts = ["Probe from A1: " + probe(url)]
+    remote = not (allowed["container"] or allowed["unit"])
+    parts = ["Probe from this checker (a different machine, elsewhere): " + probe(url)] if remote else ["Probe from A1: " + probe(url)]
     rc, out = sh(["getent", "ahostsv4", host], 10); parts.append("DNS: " + " ".join(sorted(set(re.findall(r"^\S+", out, re.M))))[:200])
+    if remote:
+        # The service does not run on this machine: this machine's own health would only mislead the model, so leave it out.
+        parts.append("Where the service runs: NOT on the checker machine. It runs at a remote site; the checker can only observe it from outside.")
+        if C["REMOTE"].get(host):
+            parts.append("Other machines at the same site as the service, seen over the private Tailscale network (if all are unreachable the whole site or its internet link is down; if they answer, the site is up and the fault is in the service, its VM/container or its tunnel):\n" + peers(C["REMOTE"][host]))
+        return "\n\n".join(parts)
     try:
         h = json.load(open("/var/lib/a1-health/status.json"))
         bad = {k: v["detail"] for k, v in h["services"].items() if v["status"] != "ok"}
@@ -101,7 +124,10 @@ def diagnostics(mon, url, host, cs, allowed):
 def ask_claude(mon, kuma_msg, diag, allowed):
     nonce = secrets.token_hex(6)
     options = ["none"] + ["restart_container:" + c for c in allowed["container"]] + ["restart_unit:" + u for u in allowed["unit"]]
+    where = ("The monitored service does NOT run on your server: you only see it from outside, so do not comment on your own server's health."
+             if options == ["none"] else "The monitored service runs on your server.")
     prompt = f"""You are the on-call assistant for a small Linux server (Oracle A1, ARM, Docker). An uptime monitor reported a service DOWN.
+{where}
 Diagnose from the data below and pick at most ONE remediation from the allowed list. Prefer "none" unless the data shows the
 listed container/unit is actually down, unhealthy, crash-looping or erroring and a restart is likely to help. If the problem is
 outside this server (remote site, DNS, network, certificate, upstream), choose "none" and say what a human should check.
@@ -126,12 +152,34 @@ Reply with ONLY one JSON object, no prose, keys:
            "-w", "/home/agent/kuma-agent", "rdesktop", "bash", "-lc",
            "mkdir -p no-telegram; exec claude -p --model sonnet --tools '' --strict-mcp-config --no-session-persistence --max-turns 2"]
     rc, out = sh(cmd, 300, prompt)
-    m = re.search(r"\{.*\}", out, re.S)
-    if rc != 0 or not m: return None, "Claude could not answer (rc=%s): %s" % (rc, out[-200:])
+    d, err = parse_reply(out if rc == 0 else "", options)
+    if d: return d, None
+    err = "Claude could not answer (rc=%s): %s" % (rc, out[-200:]) if rc != 0 else "Claude: " + err
+    if not C.get("LOCAL_URL"): return None, err
+    # Fallback: a small model running on this machine (Ollama), for when Claude is unreachable (no outbound network, expired login, quota).
+    log("claude failed, trying the local model:", err[:200])
+    d, err2 = ask_local(prompt, options)
+    if d: d["_by"] = "local fallback model (%s), because %s" % (C.get("LOCAL_MODEL", "?"), err[:120]); return d, None
+    return None, err + " | local fallback failed too: " + err2
+
+def parse_reply(out, options):
+    m = re.search(r"\{.*\}", out or "", re.S)
+    if not m: return None, "no JSON in the reply"
     try: d = json.loads(m.group(0))
-    except Exception: return None, "Claude did not return JSON"
+    except Exception: return None, "reply is not JSON"
+    if not isinstance(d, dict): return None, "JSON is not an object"
     if d.get("action") not in options: d["action"] = "none"; d["why"] = "the proposed action is not on the allowlist, so it was ignored"
     return d, None
+
+def ask_local(prompt, options):
+    body = {"model": C.get("LOCAL_MODEL", ""), "stream": False, "format": "json", "keep_alive": "5m",
+            "messages": [{"role": "user", "content": prompt[:9000]}],
+            "options": {"temperature": 0, "num_ctx": 4096, "num_predict": 300}}
+    try:
+        req = urllib.request.Request(C["LOCAL_URL"].rstrip("/") + "/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
+        out = json.load(urllib.request.urlopen(req, timeout=int(C.get("LOCAL_TIMEOUT", "420"))))["message"]["content"]
+    except Exception as e: return None, type(e).__name__
+    return parse_reply(out, options)
 
 # ---------- fix ----------
 def do_fix(action, st):
@@ -163,15 +211,24 @@ def handle(ev):
     st["open"][name] = now
     if now - st["investigated"].get(name, 0) < INVESTIGATE_EVERY:
         save_state(st); log("skipped (recently investigated):", name); return
-    st["investigated"][name] = now; save_state(st)
     cs = containers(); allowed = targets_for(host, cs)
+    # Service on another machine: wait and probe again before spending a diagnosis. A blip that clears itself gets one line.
+    if not (allowed["container"] or allowed["unit"]):
+        save_state(st); time.sleep(BLIP_WAIT); p = probe(url)
+        if re.search(r"http=[23]\d\d\b", p):
+            st = load_state(); st["open"].pop(name, None); save_state(st)
+            telegram("🟡 %s flapped: %s\nRecovered by itself within %d seconds (re-probe: %s). No diagnosis run." % (name, (hb.get("msg") or "")[:160], BLIP_WAIT, p[:60]))
+            log("blip, recovered by itself:", name); return
+        st = load_state()
+    st["investigated"][name] = now; save_state(st)
     diag = diagnostics(name, url, host, cs, allowed)
     d, err = ask_claude(name, hb.get("msg") or "", diag, allowed)
     lines = ["🔴 %s DOWN" % name, (hb.get("msg") or "")[:300]]
     if err:
         lines += ["", "⚠️ " + err, "", diag[:1200]]
     else:
-        lines += ["", "Diagnosis: " + d.get("summary", "")]
+        lines += ["", "Diagnosis: " + str(d.get("summary", ""))]
+        if d.get("_by"): lines += ["(" + d["_by"] + ")"]
         act = d["action"]
         if act == "none":
             lines += ["Not auto-fixing: " + d.get("why", "")]

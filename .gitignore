@@ -11,3 +11,16 @@ state/
 home/
 home-agent/
 guac-home/
+# local config, tokens and run state of the agents
+config.env
+*.token
+glitchtip-agent/projects.json
+glitchtip-agent/issues.json
+glitchtip-agent/state/
+glitchtip-agent/repos/
+glitchtip-agent/logs/
+glitchtip-agent/run.log
+glitchtip-agent/run.err
+glitchtip-agent/.lock
+claude-usage/state/
+ollama/models/
