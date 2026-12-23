@@ -21,6 +21,8 @@ REMOTE={"home.example.com": ["home-server", "home-nas"]}
 # Optional: a small local model (see ../ollama) used only when Claude cannot be reached
 #LOCAL_URL=http://127.0.0.1:11434
 #LOCAL_MODEL=gemma3:4b
+# Optional: command that gets every message sent to Telegram on stdin, so the chat bot knows about it (see ../telegram-context)
+#TG_LOG_CMD=docker exec -i -u agent -e HOME=/home/agent rdesktop /home/agent/bin/tg-sent uptime-kuma
 C
 fi
 mkdir -p /var/lib/kuma-agent; chmod 700 /var/lib/kuma-agent; touch /var/log/kuma-agent.log; chmod 600 /var/log/kuma-agent.log

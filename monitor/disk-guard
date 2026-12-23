@@ -6,6 +6,7 @@
 # If the machine/cron dies, Kuma receives no heartbeat ⇒ it turns red too.
 # Config: /etc/disk-guard.conf (mode 600): PUSH_URL=…  HEALTH_DIR=/var/lib/a1-health  MAX_PCT=90  MOUNTS="/"
 #         TG_TOKEN=…  TG_CHAT=…  TG_NAME=machine-name  REMIND_H=6
+#         TG_LOG_CMD=…  optional: command that gets each sent message on stdin (see ../telegram-context)
 MAX_PCT=90; MIN_FREE_GB=0; MOUNTS="/"; PUSH_URL=""; HEALTH_DIR=""; LOG=/var/log/disk-guard.log
 TG_TOKEN=""; TG_CHAT=""; TG_NAME=$(hostname -s); REMIND_H=6; STATE=/var/lib/disk-guard/state
 [ -r /etc/disk-guard.conf ] && . /etc/disk-guard.conf
@@ -32,7 +33,9 @@ if [ -n "$TG_TOKEN" ] && [ -n "$TG_CHAT" ]; then
     # the token goes through stdin (-K -) so it does not show up in the process list
     if printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$TG_TOKEN" \
         | curl -fsS -m 20 -K - --data-urlencode "chat_id=$TG_CHAT" --data-urlencode "text=$icon $TG_NAME: $text" >/dev/null 2>&1
-    then sent=$now; prev=$status          # on send failure keep the old state so the next run retries
+    then
+      sent=$now; prev=$status          # on send failure keep the old state so the next run retries
+      [ -z "${TG_LOG_CMD:-}" ] || printf '%s' "$icon $TG_NAME: $text" | timeout 15 sh -c "$TG_LOG_CMD" >/dev/null 2>&1 || true
     else echo "$(date -Is) failed to send to Telegram" >> "$LOG"; fi
   fi
   mkdir -p "${STATE%/*}"; echo "$prev $sent" > "$STATE"

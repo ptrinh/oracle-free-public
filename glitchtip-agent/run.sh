@@ -24,7 +24,8 @@ exec 9>.lock; flock -n 9 || { echo "another run is in progress"; exit 0; }
 tg() {
   [ -n "$TG_TOKEN" ] && [ -n "$TG_CHAT" ] || return 1      # token goes through a curl config on stdin, not the command line
   printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$TG_TOKEN" | curl -fsS -m 20 -K - --data-urlencode "chat_id=$TG_CHAT" \
-    --data-urlencode "disable_web_page_preview=true" --data-urlencode "text=$(printf '%s' "$1" | head -c 3900)" >/dev/null 2>&1
+    --data-urlencode "disable_web_page_preview=true" --data-urlencode "text=$(printf '%s' "$1" | head -c 3900)" >/dev/null 2>&1 || return 1
+  [ -z "$TG_LOG_CMD" ] || printf '%s' "$1" | sh -c "$TG_LOG_CMD" >/dev/null 2>&1 || true
 }
 log() { echo "$(date -Is) $*" >> run.log; }
 stats=$(python3 fetch.py 2>>run.err) || { log "fetch failed: $stats"; tg "🔴 glitchtip-agent: could not fetch issues from GlitchTip ($stats). Token expired, or GlitchTip is down?"; exit 1; }

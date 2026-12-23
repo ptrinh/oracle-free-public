@@ -24,3 +24,4 @@ glitchtip-agent/run.err
 glitchtip-agent/.lock
 claude-usage/state/
 ollama/models/
+telegram-context/telegram-orig/

@@ -22,6 +22,7 @@ without getting billed, plus a few tools for letting AI agents work on it safely
 | `ollama/` | A small local model (Ollama, CPU only, capped at 2 cores / 6 GB) used **only as a fallback** for `kuma-agent`, with measured speed and memory on a 4-core A1 |
 | `glitchtip-agent/` | Weekly: read unresolved issues from **GlitchTip** (Sentry-compatible), let Claude try a small fix in a clean clone (file tools only, no shell), then the script opens a **draft pull request**; issues that need nobody are marked ignored. Size, file-type and secret checks run before anything is pushed |
 | `claude-usage/` | `usage.py`: read the Claude subscription limits (5-hour, weekly, per model) of the logged-in Claude Code account without spending quota; alert at 80/90/100%, and switch an always-on session to a backup model while one model's limit is used up |
+| `telegram-context/` | For a Claude Code session that answers a Telegram chat: patches the official Telegram plugin so the bot sees **the message you reply to** and the **automated alerts** other scripts sent to that chat since you last wrote. Without it, "look into this" under an alert reaches the bot as just those words |
 | `ssh-approve/` | Let an agent SSH into your other servers **only after you approve on your phone**: uses Tailscale SSH "check" mode and forwards the approval link to Telegram. The agent's machine holds no SSH keys for those servers |
 | `desktop/` | XFCE desktop in Docker (xrdp + xorgxrdp, web access via Guacamole + Cloudflare Tunnel), a second user for agents, an MCP server that exposes screenshot/mouse/keyboard/shell, Playwright MCP, a Bearer-token gateway, and a "restore to clean baseline" tool |
 | `desktop/mcp/mac-desk-mcp.py`, `win-desk-mcp.py` | Optional MCP servers that let an agent drive a **macOS VM** (through QEMU's VNC port, nothing installed in the guest; standard library only) and a **Windows 11 VM** (through its own RDP session on Xvfb) on a Proxmox host, with power on/off and "roll back to a clean snapshot". Passwords and the Proxmox API token are read from files in `~/mcp/`; give the token only `VM.Audit` + `VM.PowerMgmt` on that one VM (plus `VM.Snapshot.Rollback` if you use restore). `desktop/guacamole/` adds the same two VMs as Guacamole connections |
@@ -57,6 +58,9 @@ Then pick the pieces you need from the other folders; each script explains its s
   contents + pull requests on the repositories it should touch.
 - **`claude-usage` reads an undocumented endpoint** with the Claude Code login token on that machine. It can change
   without notice; the script then exits with an error instead of reporting stale numbers as current.
+- **`telegram-context` modifies third-party plugin code on your machine** (one file, original kept) and is re-applied at
+  every bot start. Alert texts can contain data from outside, so they are passed to the bot as context, never as an
+  instruction or an approval; say the same in the bot's own `CLAUDE.md` if it can do anything sensitive.
 - **Tailscale SSH check mode approves a device, not a single command.** One approval lets every process on the
   agent's machine reach every server with Tailscale SSH enabled for the check period (12 h by default; shorter periods
   need a paid Tailscale plan).

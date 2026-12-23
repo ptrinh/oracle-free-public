@@ -9,7 +9,7 @@ NOTE: this endpoint is undocumented and can change without notice. The script fa
   usage.py --alert               print only what is worth a notification: each limit crossing 80/90/100% is reported once
                                  until that limit resets. Pipe the output to your notifier from cron (every 30 min is plenty).
   usage.py --fallback FILE       keep an always-on session off an exhausted model: when the limit of USAGE_SCOPE (default
-                                 "fable") is used up, write USAGE_BACKUP (default claude-opus-5-5) to FILE; when that limit
+                                 "fable") is used up, write USAGE_BACKUP (default "opus", an alias that follows the newest version) to FILE; when that limit
                                  has room again, delete FILE. Prints one line when it changes something, so the caller knows
                                  to restart the session (start it with: claude --model "$(head -1 FILE)" when FILE exists).
 Exit code 2 = could not read the usage (login expired, endpoint changed, rate-limited with no cached copy)."""
@@ -59,7 +59,7 @@ def when(iso):
         t = time.mktime(time.strptime(iso[:19], "%Y-%m-%dT%H:%M:%S")) - time.timezone   # iso is UTC
         return time.strftime("%a %H:%M", time.localtime(t))
     except Exception: return "?"
-SCOPE = os.environ.get("USAGE_SCOPE", "fable").lower(); BACKUP = os.environ.get("USAGE_BACKUP", "claude-opus-5-5"); MODEL_FILE = ""
+SCOPE = os.environ.get("USAGE_SCOPE", "fable").lower(); BACKUP = os.environ.get("USAGE_BACKUP", "opus"); MODEL_FILE = ""
 def fallback():
     """Limit of the preferred model used up -> write the backup model to MODEL_FILE; room again -> delete the file.
     Prints one line when something changed (the caller restarts the session), nothing when it stays as it is."""

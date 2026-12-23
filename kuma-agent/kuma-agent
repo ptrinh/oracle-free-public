@@ -45,7 +45,10 @@ def save_state(s):
 def telegram(text):
     data = urllib.parse.urlencode({"chat_id": C["TG_CHAT"], "text": text[:3900], "disable_web_page_preview": "true"}).encode()
     try: urllib.request.urlopen("https://api.telegram.org/bot%s/sendMessage" % C["TG_TOKEN"], data, timeout=20).read()
-    except Exception as e: log("telegram error:", type(e).__name__)
+    except Exception as e: log("telegram error:", type(e).__name__); return
+    if C.get("TG_LOG_CMD"):       # optional: record the message for the chat bot (see ../telegram-context)
+        rc, out = sh(["sh", "-c", C["TG_LOG_CMD"]], 15, text)
+        if rc: log("TG_LOG_CMD failed:", out[-120:])
 
 # ---------- diagnostics (read-only) ----------
 def probe(url):
