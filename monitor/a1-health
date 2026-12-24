@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""a1-health: check each service on this machine and write $HEALTH_DIR/status.json for a public /health-check page.
+Run from root's cron every 2 minutes. While any service is "error" the flag file $HEALTH_DIR/error exists, so nginx
+can answer 503 (see a1-health.nginx.conf) and an outside monitor such as Uptime Kuma reports the machine as down.
+
+A service in FAST is "error" as soon as it fails. Any other service must fail for GRACE seconds in a row first; until
+then it is "pending" and the page still answers 200, so a deploy or one failed run does not page anyone.
+The time each failure started is kept in $HEALTH_DIR/.since.json.
+
+The page is public: write only a status and a short detail, never tokens, e-mail addresses or internal addresses.
+Settings (environment): HEALTH_DIR=/var/lib/a1-health  HEALTH_HOST=<hostname>  HEALTH_GRACE=300  HEALTH_DISK_MAX=90
+HEALTH_FAST="docker storage memory"."""
+import json, os, re, socket, subprocess, time
+H = os.environ.get("HEALTH_DIR", "/var/lib/a1-health"); NOW = time.time()
+HOST = os.environ.get("HEALTH_HOST") or socket.gethostname()
+GRACE = int(os.environ.get("HEALTH_GRACE", "300")); DISK_MAX = int(os.environ.get("HEALTH_DISK_MAX", "90"))
+FAST = set(os.environ.get("HEALTH_FAST", "docker storage memory").split())
+S = {}
+def put(name, ok, detail=""): S[name] = {"status": "ok" if ok else "error", "detail": str(detail)[:140]}
+def sh(cmd, t=40):
+    try:
+        r = subprocess.run(cmd, shell=isinstance(cmd, str), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=t)
+        return r.returncode, (r.stdout or "").strip()
+    except Exception as e: return 99, type(e).__name__
+def guard(name, fn):
+    try: fn()
+    except Exception as e: put(name, False, "check failed: %s" % type(e).__name__)
+
+def storage():
+    st = os.statvfs("/"); used = 100 - st.f_bavail * 100 // st.f_blocks; free = st.f_bavail * st.f_frsize // 2**30
+    put("storage", used < DISK_MAX, "%d%% used, %d GB free (limit %d%%)" % (used, free, DISK_MAX))
+def memory():
+    m = dict((l.split(":")[0], int(l.split()[1])) for l in open("/proc/meminfo"))
+    av = m["MemAvailable"] // 1024; put("memory", av >= 1024, "%.1f GB available" % (av / 1024))
+def containers():
+    """One entry per compose project / name prefix: "error" when a container that should always run is not running or is unhealthy."""
+    rc, out = sh("docker ps -a --format '{{.Names}}' | xargs -r docker inspect --format "
+                 "'{{.Name}}|{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}|{{.HostConfig.RestartPolicy.Name}}'")
+    if rc != 0: put("docker", False, "docker does not answer"); return
+    put("docker", True, "running")
+    groups = {}
+    for l in out.splitlines():
+        name, state, health, pol = l.lstrip("/").split("|")
+        if pol in ("no", ""): continue                        # containers without a restart policy are not expected to run
+        bad = state != "running" or health == "unhealthy"
+        groups.setdefault(re.split(r"[-_]", name)[0], []).append((name, bad, state + ("/" + health if health else "")))
+    for g, items in sorted(groups.items()):
+        bads = ["%s (%s)" % (n, s) for n, b, s in items if b]
+        put(g, not bads, "; ".join(bads) if bads else "%d container(s) running" % len(items))
+# Add your own checks here: a function that calls put(<name>, <ok>, <short detail>), then list it below.
+for n, f in (("storage", storage), ("memory", memory), ("docker", containers)): guard(n, f)
+
+def settle(S, since, now):
+    """Turn an "error" that has not lasted long enough into "pending". Returns (errors, pending, new since)."""
+    new, errs, pend = {}, [], []
+    for k, v in sorted(S.items()):
+        if v["status"] != "error": continue
+        t0 = since.get(k); t0 = t0 if isinstance(t0, (int, float)) and t0 <= now else now
+        new[k] = t0
+        if k in FAST or now - t0 >= GRACE: errs.append(k)
+        else: v["status"] = "pending"; pend.append(k)
+    return errs, pend, new
+os.makedirs(H, exist_ok=True)
+try: since = json.load(open(H + "/.since.json"))
+except Exception: since = {}
+errs, pend, since = settle(S, since if isinstance(since, dict) else {}, NOW)
+json.dump(since, open(H + "/.since.json.tmp", "w")); os.replace(H + "/.since.json.tmp", H + "/.since.json")
+doc = {"status": "error" if errs else "ok", "host": HOST, "checked_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW)),
+       "errors": errs, "pending": pend, "services": dict(sorted(S.items()))}
+tmp = H + "/status.json.tmp"
+json.dump(doc, open(tmp, "w", encoding="utf-8"), ensure_ascii=False, indent=1); os.chmod(tmp, 0o644); os.replace(tmp, H + "/status.json")
+flag = H + "/error"
+if errs: open(flag, "w").write(" ".join(errs))
+elif os.path.exists(flag): os.remove(flag)
+if os.isatty(1): print(json.dumps(doc, ensure_ascii=False, indent=1))

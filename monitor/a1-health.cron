@@ -1,0 +1,2 @@
+# a1-health: write the status of each service for /health-check every 2 minutes
+*/2 * * * * root /usr/local/sbin/a1-health >/dev/null 2>&1
